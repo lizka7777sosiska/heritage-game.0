@@ -1,0 +1,2592 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Heritage Guardian</title>
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.55.2/dist/phaser.min.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #f5e9d8; /* Коричневый цвет старой бумаги */
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Georgia', serif; /* Изменен шрифт для более атмосферного вида */
+        }
+        #game-container {
+            border: 2px solid #8B7355; /* Коричневая рамка */
+            border-radius: 10px;
+            overflow: hidden;
+            background: #f5e9d8; /* Фон контейнера также как у бумаги */
+        }
+        #name-input, #admin-input {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            width: 300px;
+            padding: 15px;
+            font-size: 18px;
+            z-index: 1000;
+            border: 2px solid #8B7355; /* Коричневая рамка */
+            border-radius: 5px;
+            text-align: center;
+            background: #f5e9d8; /* Фон как у бумаги */
+            color: #5d4037; /* Темно-коричневый текст */
+            font-family: 'Georgia', serif;
+        }
+        #name-input::placeholder, #admin-input::placeholder {
+            color: #8d6e63; /* Светло-коричневый плейсхолдер */
+        }
+        .cutscene-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 700px;
+            max-height: 500px;
+            background: rgba(245, 233, 216, 0.95);
+            border: 3px solid #8B7355;
+            border-radius: 10px;
+            padding: 30px;
+            color: #5d4037;
+            font-size: 20px;
+            line-height: 1.6;
+            text-align: justify;
+            z-index: 1000;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.3);
+            font-family: 'Georgia', serif;
+            overflow-y: auto;
+            display: none;
+        }
+        .cutscene-text .continue-btn {
+            display: block;
+            margin: 20px auto 0;
+            padding: 10px 30px;
+            background: #8B7355;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 18px;
+            cursor: pointer;
+            font-family: 'Georgia', serif;
+        }
+        .cutscene-text .continue-btn:hover {
+            background: #654321;
+        }
+        .cutscene-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            z-index: 999;
+            display: none;
+        }
+        .skip-btn {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            padding: 10px 20px;
+            background: rgba(139, 115, 85, 0.8);
+            color: white;
+            border: 2px solid #8B7355;
+            border-radius: 5px;
+            cursor: pointer;
+            font-family: 'Georgia', serif;
+            z-index: 1001;
+            display: none;
+        }
+        .skip-btn:hover {
+            background: rgba(101, 67, 33, 0.8);
+        }
+        .ratings-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            font-size: 14px;
+        }
+        .ratings-table th, .ratings-table td {
+            border: 1px solid #8B7355;
+            padding: 8px;
+            text-align: center;
+        }
+        .ratings-table th {
+            background-color: #8B7355;
+            color: white;
+        }
+        .ratings-table tr:nth-child(even) {
+            background-color: #f5e9d8;
+        }
+        .ratings-table tr:nth-child(odd) {
+            background-color: #e6d8c3;
+        }
+        .ratings-table tr:hover {
+            background-color: #d7c9b4;
+        }
+        .rating-container {
+            max-height: 300px;
+            overflow-y: auto;
+            margin: 10px 0;
+            padding-right: 10px;
+        }
+        .current-player {
+            background-color: #d4edda !important;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container"></div>
+    
+    <!-- Элементы для кат-сцены -->
+    <div class="cutscene-overlay" id="cutscene-overlay"></div>
+    <div class="cutscene-text" id="cutscene-text"></div>
+    <button class="skip-btn" id="skip-btn">Пропустить (ESC)</button>
+    
+    <script>
+        // Проверяем загрузку Phaser
+        if (typeof Phaser === 'undefined') {
+            document.body.innerHTML = '<div style="color: #5d4037; text-align: center; padding: 20px; background: #f5e9d8;">Ошибка загрузки Phaser. Пожалуйста, обновите страницу.</div>';
+            throw new Error('Phaser не загружен');
+        }
+
+        console.log('Phaser загружен, версия:', Phaser.VERSION);
+        
+        // ========== GAME MANAGER ==========
+        function GameManager() {
+            this.playerName = '';
+            this.currentLevel = 1;
+            this.maxLevel = 15;
+            this.scores = {};
+            this.trophies = [];
+            this.settings = { music: true, sound: true };
+            this.gameTime = 0;
+            this.totalScore = 0;
+            this.detailedStats = [];
+            this.hasSeenIntro = false;
+            this.hasSeenEnding = false;
+            this.loadFromStorage();
+        }
+
+        GameManager.prototype.getCurrentLevelConfig = function() {
+            var LEVELS = {
+                1: { city: "Афины", monument: "Парфенон", minigame: "DetectiveGame", country: "Греция" },
+                2: { city: "Рим", monument: "Колизей", minigame: "DetectiveGame", country: "Италия" },
+                3: { city: "Стамбул", monument: "Айя-София", minigame: "DetectiveGame", country: "Турция" },
+                4: { city: "Каир", monument: "Пирамиды Гизы", minigame: "DetectiveGame", country: "Египет" },
+                5: { city: "Пекин", monument: "Великая Китайская стена", minigame: "DetectiveGame", country: "Китай" },
+                6: { city: "Киото", monument: "Золотой павильон", minigame: "DetectiveGame", country: "Япония" },
+                7: { city: "Агра", monument: "Тадж-Махал", minigame: "DetectiveGame", country: "Индия" },
+                8: { city: "Ангкор", monument: "Ангкор-Ват", minigame: "DetectiveGame", country: "Камбоджа" },
+                9: { city: "Петра", monument: "Сокровищница", minigame: "DetectiveGame", country: "Иордания" },
+                10: { city: "Мачу-Пикчу", monument: "Город инков", minigame: "DetectiveGame", country: "Перу" },
+                11: { city: "Мехико", monument: "Теотиуакан", minigame: "DetectiveGame", country: "Мексика" },
+                12: { city: "Нью-Йорк", monument: "Статуя Свободы", minigame: "DetectiveGame", country: "США" },
+                13: { city: "Рио-де-Жанейро", monument: "Статуя Христа-Искупителя", minigame: "DetectiveGame", country: "Бразилия" },
+                14: { city: "Лондон", monument: "Стоунхендж", minigame: "DetectiveGame", country: "Великобритания" },
+                15: { city: "Париж", monument: "Собор Парижской Богоматери", minigame: "DetectiveGame", country: "Франция" }
+            };
+            return LEVELS[this.currentLevel] || LEVELS[1];
+        };
+
+        GameManager.prototype.completeLevel = function(score, levelStats) {
+            var level = levelStats?.level || this.currentLevel;
+            this.scores[level] = score;
+            this.totalScore += score;
+            
+            if (levelStats) {
+                this.detailedStats.push(levelStats);
+            }
+            
+            if (this.currentLevel < this.maxLevel) {
+                this.currentLevel++;
+            }
+            
+            this.saveProgress();
+            this.savePlayerRating(); // Сохраняем рейтинг после каждого уровня
+            return this.currentLevel;
+        };
+
+        GameManager.prototype.saveProgress = function() {
+            var data = {
+                playerName: this.playerName,
+                currentLevel: this.currentLevel,
+                scores: this.scores,
+                trophies: this.trophies,
+                totalScore: this.totalScore,
+                settings: this.settings,
+                gameTime: this.gameTime,
+                detailedStats: this.detailedStats,
+                hasSeenIntro: this.hasSeenIntro,
+                hasSeenEnding: this.hasSeenEnding
+            };
+            localStorage.setItem('heritageGame', JSON.stringify(data));
+        };
+
+        GameManager.prototype.loadFromStorage = function() {
+            var saved = localStorage.getItem('heritageGame');
+            if (saved) {
+                try {
+                    var data = JSON.parse(saved);
+                    this.playerName = data.playerName || '';
+                    this.currentLevel = data.currentLevel || 1;
+                    this.scores = data.scores || {};
+                    this.trophies = data.trophies || [];
+                    this.totalScore = data.totalScore || 0;
+                    this.settings = data.settings || { music: true, sound: true };
+                    this.gameTime = data.gameTime || 0;
+                    this.detailedStats = data.detailedStats || [];
+                    this.hasSeenIntro = data.hasSeenIntro || false;
+                    this.hasSeenEnding = data.hasSeenEnding || false;
+                } catch (e) {
+                    console.error('Ошибка загрузки сохранения:', e);
+                }
+            }
+        };
+
+        // ВАЖНО: Эта функция сохраняет рейтинг игрока в общий список
+        GameManager.prototype.savePlayerRating = function() {
+            if (!this.playerName || this.playerName.trim() === '') {
+                console.warn('Имя игрока пустое, рейтинг не сохранен');
+                return;
+            }
+            
+            // Загружаем текущий рейтинг всех игроков
+            var allRatings = JSON.parse(localStorage.getItem('heritageGlobalRatings')) || {};
+            
+            // Создаем или обновляем запись текущего игрока
+            allRatings[this.playerName] = {
+                totalScore: this.totalScore,
+                currentLevel: this.currentLevel,
+                lastPlayed: new Date().toISOString(),
+                detailedStats: this.detailedStats || [],
+                hasSeenEnding: this.hasSeenEnding,
+                scores: this.scores, // Сохраняем все баллы по уровням
+                gameTime: this.gameTime,
+                completedLevels: Object.keys(this.scores).length,
+                averageScore: this.calculateAverageScore()
+            };
+            
+            // Сохраняем обратно в localStorage
+            localStorage.setItem('heritageGlobalRatings', JSON.stringify(allRatings));
+            
+            console.log('Рейтинг сохранен для игрока:', this.playerName);
+        };
+
+        GameManager.prototype.calculateAverageScore = function() {
+            if (Object.keys(this.scores).length === 0) return 0;
+            
+            var sum = 0;
+            var count = 0;
+            
+            for (var level in this.scores) {
+                if (this.scores.hasOwnProperty(level)) {
+                    sum += this.scores[level];
+                    count++;
+                }
+            }
+            
+            return count > 0 ? Math.round(sum / count) : 0;
+        };
+
+        // Функция для получения всех рейтингов, отсортированных по баллам
+        GameManager.prototype.getAllRatings = function() {
+            try {
+                var allRatings = JSON.parse(localStorage.getItem('heritageGlobalRatings')) || {};
+                var ratingsArray = [];
+                
+                // Преобразуем объект в массив
+                for (var playerName in allRatings) {
+                    if (allRatings.hasOwnProperty(playerName)) {
+                        var playerData = allRatings[playerName];
+                        ratingsArray.push({
+                            name: playerName,
+                            totalScore: playerData.totalScore || 0,
+                            currentLevel: playerData.currentLevel || 1,
+                            lastPlayed: playerData.lastPlayed || new Date().toISOString(),
+                            hasSeenEnding: playerData.hasSeenEnding || false,
+                            scores: playerData.scores || {},
+                            gameTime: playerData.gameTime || 0,
+                            completedLevels: playerData.completedLevels || 0,
+                            averageScore: playerData.averageScore || 0
+                        });
+                    }
+                }
+                
+                // Сортируем по общему баллу (по убыванию)
+                ratingsArray.sort(function(a, b) {
+                    return b.totalScore - a.totalScore;
+                });
+                
+                return ratingsArray;
+            } catch (e) {
+                console.error('Ошибка загрузки рейтинга:', e);
+                return [];
+            }
+        };
+
+        // Функция для очистки рейтинга (только для админа)
+        GameManager.prototype.clearAllRatings = function() {
+            if (confirm('ВНИМАНИЕ: Это удалит ВСЕ рейтинги всех игроков. Это действие нельзя отменить. Продолжить?')) {
+                localStorage.removeItem('heritageGlobalRatings');
+                alert('Все рейтинги удалены!');
+                return true;
+            }
+            return false;
+        };
+
+        GameManager.prototype.logout = function() {
+            this.savePlayerRating(); // Сохраняем рейтинг перед выходом
+            
+            this.playerName = '';
+            this.currentLevel = 1;
+            this.scores = {};
+            this.trophies = [];
+            this.totalScore = 0;
+            this.gameTime = 0;
+            this.detailedStats = [];
+            this.hasSeenIntro = false;
+            this.hasSeenEnding = false;
+            
+            this.saveProgress();
+            
+            return true;
+        };
+
+        // Создаем глобальный менеджер
+        window.gameManager = new GameManager();
+
+        // ========== SCENES ==========
+        var BootScene = new Phaser.Class({
+            Extends: Phaser.Scene,
+            initialize: function BootScene() {
+                Phaser.Scene.call(this, { key: 'BootScene' });
+            },
+            preload: function() {
+                console.log('BootScene: Загрузка...');
+                
+                this.load.image('menuBackground', './images/background.jpg');
+                this.load.image('mapBackground', './images/map_background.jpg');
+                
+                this.time.delayedCall(100, function() {
+                    this.scene.start('MenuScene');
+                }, [], this);
+            }
+        });
+
+        var MenuScene = new Phaser.Class({
+            Extends: Phaser.Scene,
+            initialize: function MenuScene() {
+                Phaser.Scene.call(this, { key: 'MenuScene' });
+                this.gameManager = window.gameManager;
+                this.currentEscHandler = null;
+                this.cutsceneCleanup = null;
+            },
+            create: function() {
+                console.log('MenuScene создана!');
+                
+                if (this.textures.exists('menuBackground')) {
+                    var background = this.add.image(400, 300, 'menuBackground');
+                    background.setDisplaySize(800, 600);
+                } else {
+                    this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                }
+                
+                var title = this.add.text(400, 150, 'HERITAGE GUARDIAN', {
+                    fontSize: '32px',
+                    fill: '#5d4037',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif',
+                    stroke: '#d7ccc8',
+                    strokeThickness: 4
+                }).setOrigin(0.5);
+                
+                if (!this.gameManager.playerName) {
+                    this.createNameInput();
+                } else {
+                    this.createMainMenu();
+                }
+            },
+            createNameInput: function() {
+                var oldInput = document.getElementById('name-input');
+                if (oldInput) oldInput.remove();
+                
+                var input = document.createElement('input');
+                input.type = 'text';
+                input.placeholder = 'Введите ваше имя';
+                input.id = 'name-input';
+                input.style.cssText = 'position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 300px; padding: 15px; font-size: 18px; z-index: 1000; border: 2px solid #8B7355; border-radius: 5px; text-align: center; background: #f5e9d8; color: #5d4037; font-family: Georgia, serif;';
+                document.body.appendChild(input);
+                input.focus();
+                
+                var button = this.add.rectangle(400, 350, 200, 50, 0x8B7355);
+                var text = this.add.text(400, 350, 'СОХРАНИТЬ И НАЧАТЬ', {
+                    fontSize: '18px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var self = this;
+                button.setInteractive({ useHandCursor: true });
+                button.on('pointerover', function() {
+                    button.setFillStyle(0x654321);
+                });
+                button.on('pointerout', function() {
+                    button.setFillStyle(0x8B7355);
+                });
+                button.on('pointerdown', function() {
+                    if (input.value.trim()) {
+                        self.gameManager.playerName = input.value.trim();
+                        self.gameManager.saveProgress();
+                        self.gameManager.savePlayerRating(); // Сохраняем рейтинг при создании аккаунта
+                        input.remove();
+                        self.createMainMenu();
+                    } else {
+                        alert('Пожалуйста, введите ваше имя!');
+                    }
+                });
+                
+                input.addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter') {
+                        if (input.value.trim()) {
+                            self.gameManager.playerName = input.value.trim();
+                            self.gameManager.saveProgress();
+                            self.gameManager.savePlayerRating();
+                            input.remove();
+                            self.createMainMenu();
+                        }
+                    }
+                });
+            },
+            createMainMenu: function() {
+                this.children.each(function(child) {
+                    if (child.type === 'Image' && child.texture.key === 'menuBackground') return;
+                    if (child.type === 'Rectangle' && child.fillColor === 0xf5e9d8 && child.fillAlpha === 1) return;
+                    child.destroy();
+                });
+                
+                var rightX = 600;
+                
+                this.add.text(rightX, 180, 'Добро пожаловать,', {
+                    fontSize: '20px',
+                    fill: '#5d4037',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(rightX, 210, this.gameManager.playerName, {
+                    fontSize: '24px',
+                    fill: '#5d4037',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                // Показываем текущий рейтинг игрока
+                var playerStats = this.gameManager.getAllRatings().find(function(player) {
+                    return player.name === this.gameManager.playerName;
+                }.bind(this));
+                
+                if (playerStats) {
+                    this.add.text(rightX, 240, 'Рейтинг: ' + playerStats.totalScore + ' баллов', {
+                        fontSize: '16px',
+                        fill: '#8B4513',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    
+                    this.add.text(rightX, 260, 'Уровень: ' + playerStats.currentLevel + '/15', {
+                        fontSize: '14px',
+                        fill: '#8d6e63',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+                
+                var buttonColor = 0xD2B48C;
+                var buttonHoverColor = 0xC19A6B;
+                var buttonStrokeColor = 0x8B7355;
+                
+                var buttons = [
+                    { 
+                        y: 310, 
+                        text: 'ИГРАТЬ', 
+                        action: function() {
+                            if (!this.gameManager.hasSeenIntro) {
+                                this.showCutscene('intro');
+                            } else {
+                                this.scene.start('MapScene');
+                            }
+                        }.bind(this)
+                    },
+                    { y: 380, text: 'РЕЙТИНГ', action: this.showRating.bind(this) },
+                    { y: 450, text: 'АДМИН', action: this.showAdminPanel.bind(this) },
+                    { y: 520, text: 'ВЫЙТИ', action: this.logout.bind(this) }
+                ];
+                
+                var self = this;
+                buttons.forEach(function(btn) {
+                    var buttonBg = self.add.rectangle(rightX, btn.y, 200, 50, buttonColor);
+                    buttonBg.setStrokeStyle(3, buttonStrokeColor);
+                    
+                    var buttonText = self.add.text(rightX, btn.y, btn.text, {
+                        fontSize: '20px',
+                        fill: '#ffffff',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif',
+                        stroke: '#8B4513',
+                        strokeThickness: 2
+                    }).setOrigin(0.5);
+                    
+                    buttonBg.setInteractive({ useHandCursor: true });
+                    
+                    buttonBg.on('pointerover', function() {
+                        buttonBg.setFillStyle(buttonHoverColor);
+                        buttonBg.setStrokeStyle(3, 0x654321);
+                        self.tweens.add({
+                            targets: buttonText,
+                            scaleX: 1.05,
+                            scaleY: 1.05,
+                            duration: 150,
+                            ease: 'Power2'
+                        });
+                    });
+                    
+                    buttonBg.on('pointerout', function() {
+                        buttonBg.setFillStyle(buttonColor);
+                        buttonBg.setStrokeStyle(3, buttonStrokeColor);
+                        self.tweens.add({
+                            targets: buttonText,
+                            scaleX: 1,
+                            scaleY: 1,
+                            duration: 150,
+                            ease: 'Power2'
+                        });
+                    });
+                    
+                    buttonBg.on('pointerdown', function() {
+                        btn.action();
+                    });
+                });
+            },
+            
+            // НОВЫЙ МЕТОД: Показ рейтинга всех игроков
+            showRating: function() {
+                this.children.each(function(child) { child.destroy(); });
+                
+                this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                
+                this.add.text(400, 40, '🏆 ТАБЛИЦА РЕЙТИНГОВ 🏆', {
+                    fontSize: '28px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var allRatings = this.gameManager.getAllRatings();
+                
+                if (allRatings.length === 0) {
+                    this.add.text(400, 200, 'Пока нет рейтингов. Будьте первым!', {
+                        fontSize: '24px',
+                        fill: '#8d6e63',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                } else {
+                    // Создаем таблицу рейтингов
+                    var tableY = 100;
+                    var tableHeight = 400;
+                    
+                    // Заголовок таблицы
+                    var headers = ['Место', 'Имя', 'Баллы', 'Уровень', 'Завершено', 'Средний %'];
+                    var headerWidths = [80, 200, 100, 100, 120, 120];
+                    var totalWidth = headerWidths.reduce(function(a, b) { return a + b; }, 0);
+                    var tableX = 400 - totalWidth / 2;
+                    
+                    // Рисуем заголовки
+                    var currentX = tableX;
+                    for (var i = 0; i < headers.length; i++) {
+                        this.add.rectangle(currentX + headerWidths[i]/2, tableY + 20, headerWidths[i], 40, 0x8B7355);
+                        this.add.text(currentX + headerWidths[i]/2, tableY + 20, headers[i], {
+                            fontSize: '14px',
+                            fill: '#ffffff',
+                            fontStyle: 'bold',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        currentX += headerWidths[i];
+                    }
+                    
+                    // Рисуем строки с данными
+                    var rowHeight = 30;
+                    var maxRows = Math.min(allRatings.length, Math.floor(tableHeight / rowHeight) - 2);
+                    
+                    for (var row = 0; row < maxRows; row++) {
+                        var player = allRatings[row];
+                        var isCurrentPlayer = player.name === this.gameManager.playerName;
+                        var rowColor = isCurrentPlayer ? 0xd4edda : (row % 2 === 0 ? 0xf5e9d8 : 0xe6d8c3);
+                        
+                        currentX = tableX;
+                        var cellY = tableY + 60 + row * rowHeight;
+                        
+                        // Место
+                        this.add.rectangle(currentX + headerWidths[0]/2, cellY, headerWidths[0], rowHeight, rowColor);
+                        this.add.text(currentX + headerWidths[0]/2, cellY, (row + 1).toString(), {
+                            fontSize: '16px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontStyle: row < 3 ? 'bold' : 'normal',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Имя
+                        currentX += headerWidths[0];
+                        this.add.rectangle(currentX + headerWidths[1]/2, cellY, headerWidths[1], rowHeight, rowColor);
+                        this.add.text(currentX + headerWidths[1]/2, cellY, player.name, {
+                            fontSize: '14px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontStyle: isCurrentPlayer ? 'bold' : 'normal',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Баллы
+                        currentX += headerWidths[1];
+                        this.add.rectangle(currentX + headerWidths[2]/2, cellY, headerWidths[2], rowHeight, rowColor);
+                        this.add.text(currentX + headerWidths[2]/2, cellY, player.totalScore.toString(), {
+                            fontSize: '14px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontStyle: 'bold',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Уровень
+                        currentX += headerWidths[2];
+                        this.add.rectangle(currentX + headerWidths[3]/2, cellY, headerWidths[3], rowHeight, rowColor);
+                        this.add.text(currentX + headerWidths[3]/2, cellY, player.currentLevel + '/15', {
+                            fontSize: '14px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Завершено уровней
+                        currentX += headerWidths[3];
+                        this.add.rectangle(currentX + headerWidths[4]/2, cellY, headerWidths[4], rowHeight, rowColor);
+                        this.add.text(currentX + headerWidths[4]/2, cellY, player.completedLevels.toString(), {
+                            fontSize: '14px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Средний процент
+                        currentX += headerWidths[4];
+                        this.add.rectangle(currentX + headerWidths[5]/2, cellY, headerWidths[5], rowHeight, rowColor);
+                        this.add.text(currentX + headerWidths[5]/2, cellY, player.averageScore + '%', {
+                            fontSize: '14px',
+                            fill: player.averageScore >= 80 ? '#27ae60' : player.averageScore >= 60 ? '#8B7355' : '#e74c3c',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Добавляем медали для первых трех мест
+                        if (row < 3) {
+                            var medal = ['🥇', '🥈', '🥉'][row];
+                            this.add.text(tableX - 30, cellY, medal, {
+                                fontSize: '20px',
+                                fontFamily: 'Georgia, serif'
+                            }).setOrigin(0.5);
+                        }
+                    }
+                    
+                    // Показываем статистику текущего игрока
+                    var currentPlayerIndex = allRatings.findIndex(function(p) {
+                        return p.name === this.gameManager.playerName;
+                    }.bind(this));
+                    
+                    if (currentPlayerIndex >= 0) {
+                        var currentPlayer = allRatings[currentPlayerIndex];
+                        this.add.text(400, 530, 'Ваше место: ' + (currentPlayerIndex + 1) + ' из ' + allRatings.length, {
+                            fontSize: '16px',
+                            fill: '#8B4513',
+                            fontStyle: 'bold',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                    }
+                }
+                
+                var backButton = this.add.rectangle(400, 570, 150, 40, 0x8B7355);
+                var backText = this.add.text(400, 570, 'НАЗАД', {
+                    fontSize: '16px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var self = this;
+                backButton.setInteractive({ useHandCursor: true });
+                backButton.on('pointerover', function() {
+                    backButton.setFillStyle(0x654321);
+                });
+                backButton.on('pointerout', function() {
+                    backButton.setFillStyle(0x8B7355);
+                });
+                backButton.on('pointerdown', function() {
+                    self.scene.restart();
+                });
+            },
+            
+            showCutscene: function(type) {
+                console.log('showCutscene вызван! Тип:', type);
+                
+                var self = this;
+                
+                var overlay = document.getElementById('cutscene-overlay');
+                var textContainer = document.getElementById('cutscene-text');
+                var skipBtn = document.getElementById('skip-btn');
+                
+                if (!overlay || !textContainer || !skipBtn) {
+                    console.error('Не все элементы кат-сцены найдены!');
+                    alert('Ошибка загрузки кат-сцены. Пожалуйста, обновите страницу.');
+                    if (type === 'intro') {
+                        this.scene.start('MapScene');
+                    } else {
+                        this.scene.start('MenuScene');
+                    }
+                    return;
+                }
+                
+                overlay.style.display = 'block';
+                textContainer.style.display = 'block';
+                skipBtn.style.display = 'block';
+                
+                var storyText = '';
+                
+                if (type === 'intro') {
+                    storyText = [
+                        "Глава 1: Наследие деда",
+                        "",
+                        "Я, " + this.gameManager.playerName + ", всегда знал, что мой дед был необычным человеком.",
+                        "Археолог, историк, путешественник – он объездил весь мир в поисках утраченных знаний.",
+                        "Но после его внезапного исчезновения десять лет назад все его записи и артефакты были помещены в наш семейный архив.",
+                        "",
+                        "Сегодня, разбирая старые коробки на чердаке, я нашел его дневник.",
+                        "На обложке, вытисненное золотыми буквами: «Наследие человечества. Для того, кто придет после меня.»",
+                        "",
+                        "Страница за страницей, дед описывал величайшие памятники мира – не как турист, а как хранитель.",
+                        "Он верил, что каждое из этих мест содержит не только историческую ценность, но и особую энергию, мудрость прошлого.",
+                        "",
+                        "В последней записи он писал:",
+                        "«Вандалы времени, невежество и забвение стирают нашу историю. Кто-то должен стать Стражем.»",
+                        "",
+                        "И в этот момент дневник засветился мягким золотистым светом.",
+                        "Из его страниц поднялся полупрозрачный образ моего деда.",
+                        "",
+                        "«Привет, внук, – сказал он. – Я ждал тебя.»",
+                        "",
+                        "Оказалось, дед оставил часть своей души в дневнике, чтобы передать свою миссию.",
+                        "Его дух объяснил, что великие памятники мира в опасности.",
+                        "Не только от времени и стихий, но и от тех, кто хочет стереть историю или исказить её.",
+                        "",
+                        "«Ты должен отправиться в путешествие, – сказал дух деда. – Посетить каждый памятник из моего списка.»",
+                        "«Узнай их истинную историю, разгадай их тайны, защити их знания.»",
+                        "«Только так ты сохранишь наследие для будущих поколений.»",
+                        "",
+                        "Дух деда протянул руку, и из дневника вылетела карта мира.",
+                        "На ней светились пятнадцать точек – от Афин до Парижа, от Каира до Киото.",
+                        "",
+                        "«Это твой путь, Страж. Начни его сегодня.»",
+                        "",
+                        "С этими словами образ деда растворился, но карта осталась в моих руках.",
+                        "Я понимал – это не просто путешествие.",
+                        "Это клятва. Обещание, которое я даю деду и всему человечеству.",
+                        "",
+                        "Пора начинать. Первая остановка – Афины, Парфенон.",
+                        "Наследие ждет своего Стража."
+                    ].join('\n');
+                } else if (type === 'ending') {
+                    storyText = [
+                        "Глава 15: Возвращение Стража",
+                        "",
+                        "Последние лучи заходящего солнца окрасили башни Собора Парижской Богоматери в золотой свет.",
+                        "Я стоял на площади перед величественным собором, держа в руках дневник деда.",
+                        "",
+                        "Пятнадцать городов. Пятнадцать памятников. Пятнадцать историй.",
+                        "От мраморного величия Парфенона до каменных тайн Мачу-Пикчу.",
+                        "От древних пирамид Гизы до готических сводов Парижа.",
+                        "",
+                        "Каждое место оставило в моей душе свой след.",
+                        "Я не просто узнавал факты – я чувствовал дыхание истории.",
+                        "Слышал шепот веков в стенах Колизея.",
+                        "Ощущал мудрость предков под сенью Золотого павильона.",
+                        "Понимал надежды человечества у подножия Статуи Свободы.",
+                        "",
+                        "И вот я снова дома. На чердаке, где всё началось.",
+                        "Дневник деда лежал передо мной, но теперь он был другим.",
+                        "Каждая страница светилась мягким золотым сиянием.",
+                        "На полях появились мои заметки, рисунки, впечатления.",
+                        "",
+                        "Внезапно страницы зашелестели, и из дневника снова поднялся образ деда.",
+                        "Но на этот раз он был не полупрозрачным призраком, а ясным и реальным.",
+                        "На его лице была улыбка, которую я помнил с детства.",
+                        "",
+                        "«Ты сделал это, внук, – сказал он. – Ты прошел весь путь.»",
+                        "«Ты не просто посетил памятники. Ты стал их частью.»",
+                        "«Ты услышал их голоса и сохранил их истории.»",
+                        "",
+                        "Дед протянул руку, и дневник раскрылся на последней странице.",
+                        "Там, где раньше была пустота, теперь сияли слова:",
+                        "«Наследие – это не камни и мрамор.»",
+                        "«Наследие – это память.»",
+                        "«Память о тех, кто был до нас.»",
+                        "«Надежда для тех, кто будет после.»",
+                        "«И ответственность тех, кто здесь сейчас.»",
+                        "",
+                        "«Ты стал Стражем, " + this.gameManager.playerName + ". Но миссия не заканчивается.»",
+                        "«Теперь ты должен передать эти знания дальше.»",
+                        "«Рассказывать другим. Учить. Вдохновлять.»",
+                        "«Потому что наследие живет только тогда, когда о нём помнят.»",
+                        "",
+                        "Образ деда начал светлеть, растворяться в воздухе.",
+                        "«Прощай, внук. Я горжусь тобой.»",
+                        "",
+                        "Он исчез, но в комнате осталось ощущение тепла и света.",
+                        "Дневник был полон. Моя часть пути завершена.",
+                        "",
+                        "Я подошел к окну. На улице темнело, зажигались огни.",
+                        "Где-то там были другие люди, которые тоже могли стать Стражами.",
+                        "Другие истории, которые ждали своего рассказчика.",
+                        "",
+                        "Финал – это всегда начало чего-то нового.",
+                        "Конец путешествия – это начало новой ответственности.",
+                        "",
+                        "МОРАЛЬ:",
+                        "История не пишется раз и навсегда. Она переписывается каждым поколением.",
+                        "Памятники – не просто камни. Это книги, написанные временем.",
+                        "Наша задача – не просто читать эти книги, но и передавать их дальше.",
+                        "",
+                        "Каждый из нас – Страж. Страж памяти, знаний, культуры.",
+                        "Каждый шаг, который мы делаем к пониманию прошлого,",
+                        "это шаг к построению лучшего будущего.",
+                        "",
+                        "Наследие – это не то, что мы получаем. Это то, что мы сохраняем.",
+                        "И то, что мы передаем.",
+                        "",
+                        "Путешествие окончено. Миссия продолжается..."
+                    ].join('\n');
+                }
+                
+                textContainer.innerHTML = '';
+                
+                var textElement = document.createElement('div');
+                textElement.id = 'story-text';
+                textElement.style.whiteSpace = 'pre-line';
+                textElement.style.minHeight = '400px';
+                textElement.style.maxHeight = '400px';
+                textElement.style.overflowY = 'auto';
+                textElement.style.paddingRight = '10px';
+                
+                var continueBtn = document.createElement('button');
+                continueBtn.className = 'continue-btn';
+                continueBtn.textContent = 'Продолжить';
+                continueBtn.style.display = 'none';
+                
+                textContainer.appendChild(textElement);
+                textContainer.appendChild(continueBtn);
+                
+                var currentIndex = 0;
+                var typingSpeed = 30;
+                
+                function typeWriter() {
+                    if (currentIndex < storyText.length) {
+                        textElement.textContent += storyText.charAt(currentIndex);
+                        currentIndex++;
+                        textElement.scrollTop = textElement.scrollHeight;
+                        setTimeout(typeWriter, typingSpeed);
+                    } else {
+                        continueBtn.style.display = 'block';
+                    }
+                }
+                
+                setTimeout(typeWriter, 500);
+                
+                continueBtn.onclick = function() {
+                    overlay.style.display = 'none';
+                    textContainer.style.display = 'none';
+                    skipBtn.style.display = 'none';
+                    
+                    if (type === 'intro') {
+                        self.gameManager.hasSeenIntro = true;
+                        self.gameManager.saveProgress();
+                        self.scene.start('MapScene');
+                    } else if (type === 'ending') {
+                        self.gameManager.hasSeenEnding = true;
+                        self.gameManager.saveProgress();
+                        self.scene.start('MenuScene');
+                    }
+                };
+                
+                skipBtn.onclick = function() {
+                    if (confirm('Пропустить кат-сцену?')) {
+                        overlay.style.display = 'none';
+                        textContainer.style.display = 'none';
+                        skipBtn.style.display = 'none';
+                        
+                        if (type === 'intro') {
+                            self.gameManager.hasSeenIntro = true;
+                            self.gameManager.saveProgress();
+                            self.scene.start('MapScene');
+                        } else if (type === 'ending') {
+                            self.gameManager.hasSeenEnding = true;
+                            self.gameManager.saveProgress();
+                            self.scene.start('MenuScene');
+                        }
+                    }
+                };
+                
+                var escHandler = function(event) {
+                    if (event.key === 'Escape') {
+                        skipBtn.click();
+                    }
+                };
+                document.addEventListener('keydown', escHandler);
+                
+                this.currentEscHandler = escHandler;
+                
+                this.cutsceneCleanup = function() {
+                    document.removeEventListener('keydown', escHandler);
+                    overlay.style.display = 'none';
+                    textContainer.style.display = 'none';
+                    skipBtn.style.display = 'none';
+                };
+            },
+            
+            logout: function() {
+                if (this.cutsceneCleanup) {
+                    this.cutsceneCleanup();
+                }
+                
+                var self = this;
+                if (confirm('Выйти из текущего аккаунта? Весь прогресс будет сохранен в рейтинге.')) {
+                    self.gameManager.logout();
+                    
+                    self.children.each(function(child) { child.destroy(); });
+                    self.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                    self.add.text(400, 300, 'Вы вышли из аккаунта!\nНажмите чтобы продолжить', {
+                        fontSize: '24px',
+                        fill: '#5d4037',
+                        align: 'center',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    
+                    self.input.once('pointerdown', function() {
+                        self.scene.restart();
+                    });
+                }
+            },
+            
+            showAdminPanel: function() {
+                if (this.cutsceneCleanup) {
+                    this.cutsceneCleanup();
+                }
+                
+                var oldInput = document.getElementById('admin-input');
+                if (oldInput) oldInput.remove();
+                
+                var input = document.createElement('input');
+                input.type = 'password';
+                input.placeholder = 'Введите пароль администратора';
+                input.id = 'admin-input';
+                input.style.cssText = 'position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 300px; padding: 15px; font-size: 18px; z-index: 1000; border: 2px solid #8B7355; border-radius: 5px; text-align: center; background: #f5e9d8; color: #5d4037; font-family: Georgia, serif;';
+                document.body.appendChild(input);
+                input.focus();
+                
+                var button = this.add.rectangle(400, 350, 200, 50, 0xD2B48C);
+                button.setStrokeStyle(3, 0x8B7355);
+                var text = this.add.text(400, 350, 'ВОЙТИ', {
+                    fontSize: '18px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif',
+                    stroke: '#8B4513',
+                    strokeThickness: 2
+                }).setOrigin(0.5);
+                
+                var self = this;
+                button.setInteractive({ useHandCursor: true });
+                button.on('pointerover', function() {
+                    button.setFillStyle(0xC19A6B);
+                    button.setStrokeStyle(3, 0x654321);
+                });
+                button.on('pointerout', function() {
+                    button.setFillStyle(0xD2B48C);
+                    button.setStrokeStyle(3, 0x8B7355);
+                });
+                button.on('pointerdown', function() {
+                    if (input.value === '4558') {
+                        input.remove();
+                        self.showAdminStatistics();
+                    } else {
+                        alert('Неверный пароль!');
+                    }
+                });
+                
+                input.addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter') {
+                        if (input.value === '4558') {
+                            input.remove();
+                            self.showAdminStatistics();
+                        } else {
+                            alert('Неверный пароль!');
+                        }
+                    }
+                });
+            },
+            
+            showAdminStatistics: function() {
+                this.children.each(function(child) { child.destroy(); });
+                
+                this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                
+                this.add.text(400, 30, '👑 АДМИН-ПАНЕЛЬ', {
+                    fontSize: '28px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                // Статистика по всем игрокам
+                var allRatings = this.gameManager.getAllRatings();
+                var totalPlayers = allRatings.length;
+                var totalScore = allRatings.reduce(function(sum, player) {
+                    return sum + player.totalScore;
+                }, 0);
+                var averageScore = totalPlayers > 0 ? Math.round(totalScore / totalPlayers) : 0;
+                
+                this.add.text(400, 70, 'Всего игроков: ' + totalPlayers, {
+                    fontSize: '18px',
+                    fill: '#5d4037',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(400, 95, 'Средний балл: ' + averageScore, {
+                    fontSize: '18px',
+                    fill: '#5d4037',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(400, 120, 'Текущий игрок: ' + this.gameManager.playerName, {
+                    fontSize: '18px',
+                    fill: '#5d4037',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                // Детальная таблица всех игроков
+                var tableY = 160;
+                if (totalPlayers > 0) {
+                    this.add.text(400, tableY, 'ДЕТАЛЬНАЯ СТАТИСТИКА ВСЕХ ИГРОКОВ:', {
+                        fontSize: '16px',
+                        fill: '#8B4513',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    
+                    tableY += 30;
+                    
+                    // Создаем прокручиваемую область для таблицы
+                    var scrollArea = this.add.rectangle(400, 350, 750, 250, 0xe6d8c3);
+                    scrollArea.setStrokeStyle(2, 0x8B7355);
+                    
+                    // Заголовки таблицы
+                    var headers = ['Имя', 'Баллы', 'Уровень', 'Завершено', 'Средний %', 'Последняя игра'];
+                    var headerWidths = [150, 80, 80, 100, 100, 150];
+                    var headerX = 25;
+                    
+                    for (var i = 0; i < headers.length; i++) {
+                        this.add.text(headerX + headerWidths[i]/2, tableY + 20, headers[i], {
+                            fontSize: '12px',
+                            fill: '#5d4037',
+                            fontStyle: 'bold',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        headerX += headerWidths[i];
+                    }
+                    
+                    // Данные игроков
+                    var dataY = tableY + 50;
+                    var maxRows = Math.min(totalPlayers, 6); // Показываем максимум 6 игроков
+                    
+                    for (var row = 0; row < maxRows; row++) {
+                        var player = allRatings[row];
+                        var isCurrentPlayer = player.name === this.gameManager.playerName;
+                        var rowColor = isCurrentPlayer ? 0xd4edda : (row % 2 === 0 ? 0xf5e9d8 : 0xe6d8c3);
+                        
+                        var cellX = 25;
+                        var cellY = dataY + row * 30;
+                        
+                        // Имя
+                        this.add.rectangle(cellX + headerWidths[0]/2, cellY, headerWidths[0], 25, rowColor);
+                        this.add.text(cellX + headerWidths[0]/2, cellY, player.name, {
+                            fontSize: '12px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontStyle: isCurrentPlayer ? 'bold' : 'normal',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Баллы
+                        cellX += headerWidths[0];
+                        this.add.rectangle(cellX + headerWidths[1]/2, cellY, headerWidths[1], 25, rowColor);
+                        this.add.text(cellX + headerWidths[1]/2, cellY, player.totalScore.toString(), {
+                            fontSize: '12px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Уровень
+                        cellX += headerWidths[1];
+                        this.add.rectangle(cellX + headerWidths[2]/2, cellY, headerWidths[2], 25, rowColor);
+                        this.add.text(cellX + headerWidths[2]/2, cellY, player.currentLevel + '/15', {
+                            fontSize: '12px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Завершено уровней
+                        cellX += headerWidths[2];
+                        this.add.rectangle(cellX + headerWidths[3]/2, cellY, headerWidths[3], 25, rowColor);
+                        this.add.text(cellX + headerWidths[3]/2, cellY, player.completedLevels.toString(), {
+                            fontSize: '12px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Средний процент
+                        cellX += headerWidths[3];
+                        this.add.rectangle(cellX + headerWidths[4]/2, cellY, headerWidths[4], 25, rowColor);
+                        this.add.text(cellX + headerWidths[4]/2, cellY, player.averageScore + '%', {
+                            fontSize: '12px',
+                            fill: player.averageScore >= 80 ? '#27ae60' : player.averageScore >= 60 ? '#8B7355' : '#e74c3c',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                        
+                        // Последняя игра
+                        cellX += headerWidths[4];
+                        this.add.rectangle(cellX + headerWidths[5]/2, cellY, headerWidths[5], 25, rowColor);
+                        var lastPlayed = new Date(player.lastPlayed);
+                        var formattedDate = lastPlayed.toLocaleDateString('ru-RU');
+                        this.add.text(cellX + headerWidths[5]/2, cellY, formattedDate, {
+                            fontSize: '10px',
+                            fill: isCurrentPlayer ? '#155724' : '#5d4037',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                    }
+                    
+                    // Если игроков больше 6, показываем сообщение
+                    if (totalPlayers > 6) {
+                        this.add.text(400, 480, '... и ещё ' + (totalPlayers - 6) + ' игроков', {
+                            fontSize: '12px',
+                            fill: '#8d6e63',
+                            fontStyle: 'italic',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                    }
+                }
+                
+                // Кнопки админ-панели
+                var buttonY = 520;
+                var buttonWidth = 180;
+                
+                // Кнопка сброса рейтинга
+                var clearButton = this.add.rectangle(250, buttonY, buttonWidth, 40, 0xe74c3c);
+                var clearText = this.add.text(250, buttonY, 'ОЧИСТИТЬ РЕЙТИНГ', {
+                    fontSize: '14px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                // Кнопка сброса вступления
+                var resetIntroButton = this.add.rectangle(400, buttonY, buttonWidth, 40, 0x8B7355);
+                var resetIntroText = this.add.text(400, buttonY, 'СБРОСИТЬ ВСТУПЛЕНИЕ', {
+                    fontSize: '14px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                // Кнопка сброса финала
+                var resetEndingButton = this.add.rectangle(550, buttonY, buttonWidth, 40, 0x8B7355);
+                var resetEndingText = this.add.text(550, buttonY, 'СБРОСИТЬ ФИНАЛ', {
+                    fontSize: '14px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var self = this;
+                
+                // Обработчик кнопки очистки рейтинга
+                clearButton.setInteractive({ useHandCursor: true });
+                clearButton.on('pointerover', function() {
+                    clearButton.setFillStyle(0xc0392b);
+                });
+                clearButton.on('pointerout', function() {
+                    clearButton.setFillStyle(0xe74c3c);
+                });
+                clearButton.on('pointerdown', function() {
+                    if (self.gameManager.clearAllRatings()) {
+                        self.scene.restart();
+                    }
+                });
+                
+                // Обработчик кнопки сброса вступления
+                resetIntroButton.setInteractive({ useHandCursor: true });
+                resetIntroButton.on('pointerover', function() {
+                    resetIntroButton.setFillStyle(0x654321);
+                });
+                resetIntroButton.on('pointerout', function() {
+                    resetIntroButton.setFillStyle(0x8B7355);
+                });
+                resetIntroButton.on('pointerdown', function() {
+                    if (confirm('Сбросить просмотр вступления?')) {
+                        self.gameManager.hasSeenIntro = false;
+                        self.gameManager.saveProgress();
+                        alert('Вступление сброшено!');
+                        self.scene.restart();
+                    }
+                });
+                
+                // Обработчик кнопки сброса финала
+                resetEndingButton.setInteractive({ useHandCursor: true });
+                resetEndingButton.on('pointerover', function() {
+                    resetEndingButton.setFillStyle(0x654321);
+                });
+                resetEndingButton.on('pointerout', function() {
+                    resetEndingButton.setFillStyle(0x8B7355);
+                });
+                resetEndingButton.on('pointerdown', function() {
+                    if (confirm('Сбросить просмотр финальной сцены?')) {
+                        self.gameManager.hasSeenEnding = false;
+                        self.gameManager.saveProgress();
+                        alert('Финальная сцена сброшена!');
+                        self.scene.restart();
+                    }
+                });
+                
+                var backButton = this.add.rectangle(400, 570, 150, 40, 0x8B7355);
+                var backText = this.add.text(400, 570, 'НАЗАД', {
+                    fontSize: '16px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                backButton.setInteractive({ useHandCursor: true });
+                backButton.on('pointerover', function() {
+                    backButton.setFillStyle(0x654321);
+                });
+                backButton.on('pointerout', function() {
+                    backButton.setFillStyle(0x8B7355);
+                });
+                backButton.on('pointerdown', function() {
+                    self.scene.restart();
+                });
+            },
+            
+            shutdown: function() {
+                if (this.currentEscHandler) {
+                    document.removeEventListener('keydown', this.currentEscHandler);
+                }
+                
+                if (this.cutsceneCleanup) {
+                    this.cutsceneCleanup();
+                }
+            }
+        });
+
+        var MapScene = new Phaser.Class({
+            Extends: Phaser.Scene,
+            initialize: function MapScene() {
+                Phaser.Scene.call(this, { key: 'MapScene' });
+                this.gameManager = window.gameManager;
+                this.currentGameState = null;
+                this.questionElements = [];
+                this.staticElements = [];
+            },
+            create: function() {
+                console.log('MapScene создана!');
+                this.currentGameState = null;
+                this.questionElements = [];
+                this.staticElements = [];
+                
+                this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                
+                var paperTexture = this.add.graphics();
+                paperTexture.fillStyle(0xf5e9d8, 1);
+                paperTexture.fillRect(0, 0, 800, 600);
+                
+                for (var i = 0; i < 50; i++) {
+                    var x = Phaser.Math.Between(0, 800);
+                    var y = Phaser.Math.Between(0, 600);
+                    var size = Phaser.Math.Between(1, 3);
+                    var alpha = Phaser.Math.FloatBetween(0.05, 0.1);
+                    paperTexture.fillStyle(0x8d6e63, alpha);
+                    paperTexture.fillCircle(x, y, size);
+                }
+                
+                var titleBg = this.add.rectangle(400, 30, 400, 50, 0x8B7355, 0.7);
+                var title = this.add.text(400, 30, 'КАРТА МИРА', {
+                    fontSize: '32px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif',
+                    stroke: '#5d4037',
+                    strokeThickness: 2
+                }).setOrigin(0.5);
+
+                this.createLevelPoints();
+                this.createBackButton();
+            },
+            createLevelPoints: function() {
+                var positions = [
+                    { x: 125, y: 150, level: 1, city: 'Афины' },
+                    { x: 250, y: 150, level: 2, city: 'Рим' },
+                    { x: 375, y: 150, level: 3, city: 'Стамбул' },
+                    { x: 500, y: 150, level: 4, city: 'Каир' },
+                    { x: 625, y: 150, level: 5, city: 'Пекин' },
+                    
+                    { x: 125, y: 300, level: 6, city: 'Киото' },
+                    { x: 250, y: 300, level: 7, city: 'Агра' },
+                    { x: 375, y: 300, level: 8, city: 'Ангкор' },
+                    { x: 500, y: 300, level: 9, city: 'Петра' },
+                    { x: 625, y: 300, level: 10, city: 'Мачу-Пикчу' },
+                    
+                    { x: 125, y: 450, level: 11, city: 'Мехико' },
+                    { x: 250, y: 450, level: 12, city: 'Нью-Йорк' },
+                    { x: 375, y: 450, level: 13, city: 'Рио' },
+                    { x: 500, y: 450, level: 14, city: 'Лондон' },
+                    { x: 625, y: 450, level: 15, city: 'Париж' }
+                ];
+
+                var self = this;
+                positions.forEach(function(pos) {
+                    self.createLevelPoint(pos.x, pos.y, pos.level, pos.city);
+                });
+            },
+            createLevelPoint: function(x, y, levelNumber, cityName) {
+                var isLocked = levelNumber > this.gameManager.currentLevel;
+                var isCompleted = this.gameManager.scores[levelNumber];
+                var isCurrent = levelNumber === this.gameManager.currentLevel;
+                
+                var color = 0x8d6e63;
+                if (isCurrent) color = 0x8B4513;
+                else if (!isLocked && !isCompleted) color = 0x5d4037;
+                else if (isCompleted) color = 0x27ae60;
+                
+                var circle = this.add.circle(x, y, 25, color);
+                var text = this.add.text(x, y, levelNumber.toString(), {
+                    fontSize: '16px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(x, y - 40, cityName, {
+                    fontSize: '12px',
+                    fill: '#5d4037',
+                    fontFamily: 'Georgia, serif',
+                    stroke: '#d7ccc8',
+                    strokeThickness: 1
+                }).setOrigin(0.5);
+
+                if (isCurrent) {
+                    var self = this;
+                    circle.setInteractive({ useHandCursor: true });
+                    circle.on('pointerover', function() {
+                        circle.setFillStyle(0x654321);
+                    });
+                    
+                    circle.on('pointerout', function() {
+                        circle.setFillStyle(isCurrent ? 0x8B4513 : 0x5d4037);
+                    });
+                    
+                    circle.on('pointerdown', function() {
+                        self.startLevel(levelNumber);
+                    });
+                }
+                
+                if (isCurrent) {
+                    this.add.circle(x, y, 30, 0x000000, 0.1);
+                }
+                
+                if (isCompleted) {
+                    this.add.text(x, y + 35, '✓', {
+                        fontSize: '20px',
+                        fill: '#27ae60',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+            },
+            startLevel: function(levelNumber) {
+                console.log('Запуск уровня:', levelNumber);
+                
+                var levelConfig = this.gameManager.getCurrentLevelConfig();
+                
+                var overlay = this.add.rectangle(400, 300, 800, 600, 0x000000, 0.7);
+                var window = this.add.rectangle(400, 300, 500, 350, 0xf5e9d8);
+                window.setStrokeStyle(3, 0x8B7355);
+                
+                this.add.text(400, 180, 'УРОВЕНЬ ' + levelNumber, {
+                    fontSize: '28px',
+                    fill: '#5d4037',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(400, 220, levelConfig.city + ', ' + levelConfig.country, {
+                    fontSize: '22px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(400, 250, levelConfig.monument, {
+                    fontSize: '20px',
+                    fill: '#5d4037',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(400, 280, 'Мини-игра: ' + levelConfig.minigame, {
+                    fontSize: '18px',
+                    fill: '#8B7355',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+
+                var button = this.add.rectangle(400, 330, 200, 40, 0x8B7355);
+                var buttonText = this.add.text(400, 330, 'НАЧАТЬ УРОВЕНЬ', {
+                    fontSize: '18px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var self = this;
+                button.setInteractive({ useHandCursor: true });
+                button.on('pointerover', function() {
+                    button.setFillStyle(0x654321);
+                });
+                button.on('pointerout', function() {
+                    button.setFillStyle(0x8B7355);
+                });
+                button.on('pointerdown', function() {
+                    self.startLevelGameplay(levelNumber);
+                });
+
+                var cancelButton = this.add.rectangle(400, 380, 150, 30, 0xbcaaa4);
+                var cancelText = this.add.text(400, 380, 'ОТМЕНА', {
+                    fontSize: '14px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                cancelButton.setInteractive({ useHandCursor: true });
+                cancelButton.on('pointerover', function() {
+                    cancelButton.setFillStyle(0x8d6e63);
+                });
+                cancelButton.on('pointerout', function() {
+                    cancelButton.setFillStyle(0xbcaaa4);
+                });
+                cancelButton.on('pointerdown', function() {
+                    overlay.destroy();
+                    window.destroy();
+                    button.destroy();
+                    buttonText.destroy();
+                    cancelButton.destroy();
+                    cancelText.destroy();
+                });
+            },
+            
+            startLevelGameplay: function(levelNumber) {
+                var levelConfig = this.gameManager.getCurrentLevelConfig();
+                this.startMiniGame(levelConfig.minigame, levelNumber);
+            },
+            
+            startMiniGame: function(minigameType, levelNumber) {
+                console.log('Запуск мини-игры: ' + minigameType + ' для уровня ' + levelNumber);
+                
+                var levelConfig = this.gameManager.getCurrentLevelConfig();
+                this.startDetectiveGame(levelConfig);
+            },
+
+            // ===== ИГРА "СЛЕДОПЫТ ФАКТОВ" =====
+            startDetectiveGame: function(levelConfig) {
+                console.log('Начинаем детектив игру для:', levelConfig.monument);
+                
+                this.children.each(function(child) { child.destroy(); });
+                this.questionElements = [];
+                this.staticElements = [];
+                
+                var background = this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                
+                var title = this.add.text(400, 50, 'СЛЕДОПЫТ ФАКТОВ', {
+                    fontSize: '32px',
+                    fill: '#5d4037',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var subtitle1 = this.add.text(400, 90, 'Ответьте на 3 вопроса о:', {
+                    fontSize: '20px',
+                    fill: '#8d6e63',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var subtitle2 = this.add.text(400, 120, levelConfig.monument + ', ' + levelConfig.city, {
+                    fontSize: '24px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.staticElements.push(background, title, subtitle1, subtitle2);
+                
+                var exitButton = this.add.rectangle(750, 50, 60, 30, 0x8B7355);
+                var exitText = this.add.text(750, 50, 'ВЫХОД', {
+                    fontSize: '12px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.staticElements.push(exitButton, exitText);
+                
+                var self = this;
+                exitButton.setInteractive({ useHandCursor: true });
+                exitButton.on('pointerdown', function() {
+                    if (confirm('Прервать игру и вернуться на карту?')) {
+                        self.scene.start('MapScene');
+                    }
+                });
+                
+                var questions = this.getDetectiveQuestions(levelConfig.monument);
+                
+                this.currentGameState = {
+                    questions: questions,
+                    currentQuestion: 0,
+                    totalPoints: 0,
+                    timePenalties: [],
+                    levelConfig: levelConfig,
+                    shuffledQuestions: this.shuffleQuestions(questions)
+                };
+                
+                this.showDetectiveQuestion();
+            },
+            
+            getDetectiveQuestions: function(monument) {
+                var allQuestions = {
+                    'Парфенон': [
+                        {
+                            question: 'В каком веке до н.э. построен Парфенон?',
+                            options: ['IV век до н.э.', 'V век до н.э.', 'VI век до н.э.'],
+                            correct: 1,
+                            fact: 'Правильно! Парфенон построен в V веке до н.э. (447-438 гг. до н.э.) в период правления Перикла.'
+                        },
+                        {
+                            question: 'Какой богине посвящен Парфенон?',
+                            options: ['Афине', 'Гере', 'Артемиде'],
+                            correct: 0,
+                            fact: 'Верно! Парфенон посвящен богине Афине Парфенос - покровительнице Афин.'
+                        },
+                        {
+                            question: 'Из какого материала построен Парфенон?',
+                            options: ['Гранита', 'Мрамора', 'Известняка'],
+                            correct: 1,
+                            fact: 'Правично! Парфенон построен из пентелийского мрамора.'
+                        }
+                    ],
+                    'Колизей': [
+                        {
+                            question: 'Когда был построен Колизей?',
+                            options: ['I век до н.э.', 'I век н.э.', 'II век н.э.'],
+                            correct: 1,
+                            fact: 'Правильно! Колизей построен в I веке н.э. (72-80 гг.) императорами династии Флавиев.'
+                        },
+                        {
+                            question: 'Для каких мероприятий использовался Колизей?',
+                            options: ['Гладиаторские бои', 'Театральные представления', 'И то, и другое'],
+                            correct: 2,
+                            fact: 'Верно! Колизей использовался для гладиаторских боев, морских сражений и театральных представлений.'
+                        },
+                        {
+                            question: 'Сколько зрителей вмещал Колизей?',
+                            options: ['25 000', '50 000', '75 000'],
+                            correct: 1,
+                            fact: 'Правильно! Колизей вмещал около 50 000 зрителей.'
+                        }
+                    ],
+                    'Айя-София': [
+                        {
+                            question: 'Когда была построена Айя-София?',
+                            options: ['IV век', 'VI век', 'IX век'],
+                            correct: 1,
+                            fact: 'Правильно! Айя-София построена в VI веке (532-537 гг.) при императоре Юстиниане I.'
+                        },
+                        {
+                            question: 'Какое было первоначальное назначение Айя-Софии?',
+                            options: ['Мечеть', 'Православный собор', 'Католический собор'],
+                            correct: 1,
+                            fact: 'Верно! Айя-София была построена как православный собор.'
+                        },
+                        {
+                            question: 'Диаметр купола Айя-Софии?',
+                            options: ['25 метров', '31 метр', '40 метров'],
+                            correct: 1,
+                            fact: 'Правильно! Диаметр купола составляет 31 метр.'
+                        }
+                    ],
+                    'Пирамиды Гизы': [
+                        {
+                            question: 'Для кого построена самая большая пирамида?',
+                            options: ['Хеопса', 'Хефрена', 'Микерина'],
+                            correct: 0,
+                            fact: 'Верно! Пирамида Хеопса - самая большая, построена около 2560 года до н.э.'
+                        },
+                        {
+                            question: 'В каком тысячелетии до н.э. построены пирамиды?',
+                            options: ['II тысячелетие до н.э.', 'III тысячелетие до н.э.', 'IV тысячелетие до н.э.'],
+                            correct: 1,
+                            fact: 'Правильно! Пирамиды Гизы построены в III тысячелетии до н.э.'
+                        },
+                        {
+                            question: 'Какое было основное назначение пирамид?',
+                            options: ['Храмы', 'Гробницы', 'Обсерватории'],
+                            correct: 1,
+                            fact: 'Верно! Пирамиды служили гробницами для фараонов.'
+                        }
+                    ],
+                    'Великая Китайская стена': [
+                        {
+                            question: 'Когда началось строительство Великой Китайской стены?',
+                            options: ['III век до н.э.', 'V век до н.э.', 'VII век до н.э.'],
+                            correct: 0,
+                            fact: 'Правильно! Строительство началось в III веке до н.э. при императоре Цинь Шихуанди.'
+                        },
+                        {
+                            question: 'Основное назначение стены?',
+                            options: ['Защита от набегов', 'Таможенный контроль', 'И то, и другое'],
+                            correct: 2,
+                            fact: 'Верно! Стена служила для защиты от кочевников и контроля торговли.'
+                        },
+                        {
+                            question: 'Протяженность стены (в км)?',
+                            options: ['5 000', '10 000', '21 196'],
+                            correct: 2,
+                            fact: 'Правильно! Общая протяженность составляет около 21 196 км.'
+                        }
+                    ],
+                    'Золотой павильон': [
+                        {
+                            question: 'В каком городе находится Золотой павильон?',
+                            options: ['Токио', 'Киото', 'Осака'],
+                            correct: 1,
+                            fact: 'Верно! Золотой павильон (Кинкаку-дзи) находится в Киото.'
+                        },
+                        {
+                            question: 'Когда был построен павильон?',
+                            options: ['XIV век', 'XVI век', 'XVIII век'],
+                            correct: 0,
+                            fact: 'Правильно! Павильон построен в XIV веке (1397 г.).'
+                        },
+                        {
+                            question: 'Из какого материала сделана верхняя часть?',
+                            options: ['Золотые листы', 'Позолоченная медь', 'Желтая краска'],
+                            correct: 0,
+                            fact: 'Верно! Верхние два этажа покрыты золотыми листами.'
+                        }
+                    ],
+                    'Тадж-Махал': [
+                        {
+                            question: 'Кому посвящен Тадж-Махал?',
+                            options: ['Жене императора', 'Дочери императора', 'Матери императора'],
+                            correct: 0,
+                            fact: 'Правильно! Тадж-Махал построен императором Шах-Джаханом в память о жене Мумтаз-Махал.'
+                        },
+                        {
+                            question: 'Когда началось строительство?',
+                            options: ['1632 год', '1650 год', '1700 год'],
+                            correct: 0,
+                            fact: 'Верно! Строительство началось в 1632 году.'
+                        },
+                        {
+                            question: 'Основной строительный материал?',
+                            options: ['Белый мрамор', 'Красный песчаник', 'Гранит'],
+                            correct: 0,
+                            fact: 'Правильно! Основной материал - белый мрамор.'
+                        }
+                    ],
+                    'Ангкор-Ват': [
+                        {
+                            question: 'В какой стране находится Ангкор-Ват?',
+                            options: ['Таиланд', 'Камбоджа', 'Вьетнам'],
+                            correct: 1,
+                            fact: 'Верно! Ангкор-Ват находится в Камбодже.'
+                        },
+                        {
+                            question: 'Когда был построен Ангкор-Ват?',
+                            options: ['IX век', 'XII век', 'XV век'],
+                            correct: 1,
+                            fact: 'Правично! Построен в XII веке (1113-1150 гг.).'
+                        },
+                        {
+                            question: 'Кому посвящен храм?',
+                            options: ['Будде', 'Вишну', 'Шиве'],
+                            correct: 1,
+                            fact: 'Верно! Ангкор-Ват посвящен богу Вишну.'
+                        }
+                    ],
+                    'Сокровищница': [
+                        {
+                            question: 'В каком городе находится Сокровищница?',
+                            options: ['Петра', 'Дамаск', 'Амман'],
+                            correct: 0,
+                            fact: 'Правильно! Сокровищница (Эль-Хазне) находится в Петре, Иордания.'
+                        },
+                        {
+                            question: 'Кто построил Петру?',
+                            options: ['Набатеи', 'Римляне', 'Греки'],
+                            correct: 0,
+                            fact: 'Верно! Петру построили набатеи.'
+                        },
+                        {
+                            question: 'Основной строительный материал Петры?',
+                            options: ['Песчаник', 'Известняк', 'Гранит'],
+                            correct: 0,
+                            fact: 'Правильно! Петра высечена в розовом песчанике.'
+                        }
+                    ],
+                    'Город инков': [
+                        {
+                            question: 'На каком языке название означает "Старая вершина"?',
+                            options: ['Кечуа', 'Аймара', 'Испанский'],
+                            correct: 0,
+                            fact: 'Верно! "Мачу-Пикчу" на языке кечуа означает "Старая вершина".'
+                        },
+                        {
+                            question: 'Когда был обнаружен Мачу-Пикчу?',
+                            options: ['1911 год', '1890 год', '1920 год'],
+                            correct: 0,
+                            fact: 'Правильно! Мачу-Пикчу был обнаружен Хайрамом Бингемом в 1911 году.'
+                        },
+                        {
+                            question: 'На какой высоте находится город?',
+                            options: ['2430 м', '3000 м', '3500 м'],
+                            correct: 0,
+                            fact: 'Верно! Мачу-Пикчу находится на высоте 2430 метров.'
+                        }
+                    ],
+                    'Теотиуакан': [
+                        {
+                            question: 'Что означает "Теотиуакан"?',
+                            options: ['Город богов', 'Пирамида солнца', 'Священное место'],
+                            correct: 0,
+                            fact: 'Правильно! "Теотиуакан" означает "Место, где родились боги".'
+                        },
+                        {
+                            question: 'Основные пирамиды комплекса?',
+                            options: ['Солнца и Луны', 'Кетцалькоатля и Солнца', 'Луны и Венеры'],
+                            correct: 0,
+                            fact: 'Верно! Основные сооружения - Пирамида Солнца и Пирамида Луны.'
+                        },
+                        {
+                            question: 'Когда достиг расцвета Теотиуакан?',
+                            options: ['I-VI века', 'VII-X века', 'XI-XV века'],
+                            correct: 0,
+                            fact: 'Правильно! Расцвет Теотиуакана пришелся на I-VI века н.э.'
+                        }
+                    ],
+                    'Статуя Свободы': [
+                        {
+                            question: 'Кто подарил статую США?',
+                            options: ['Франция', 'Великобритания', 'Италия'],
+                            correct: 0,
+                            fact: 'Верно! Статуя была подарена Францией в 1886 году.'
+                        },
+                        {
+                            question: 'Высота статуи (с постаментом)?',
+                            options: ['46 м', '93 м', '120 м'],
+                            correct: 1,
+                            fact: 'Правильно! Высота статуи с постаментом - 93 метра.'
+                        },
+                        {
+                            question: 'Что держит статуя в левой руке?',
+                            options: ['Факел', 'Свиток', 'Табличку'],
+                            correct: 2,
+                            fact: 'Верно! В левой руке статуя держит табличку с датой 4 июля 1776 года.'
+                        }
+                    ],
+                    'Статуя Христа-Искупителя': [
+                        {
+                            question: 'В каком городе находится статуя?',
+                            options: ['Рио-де-Жанейро', 'Сан-Паулу', 'Бразилиа'],
+                            correct: 0,
+                            fact: 'Правильно! Статуя находится в Рио-де-Жанейро.'
+                        },
+                        {
+                            question: 'Когда была построена статуя?',
+                            options: ['1922-1931 гг.', '1900-1910 гг.', '1940-1950 гг.'],
+                            correct: 0,
+                            fact: 'Верно! Строительство велось с 1922 по 1931 год.'
+                        },
+                        {
+                            question: 'Высота статуи?',
+                            options: ['30 м', '38 м', '45 м'],
+                            correct: 1,
+                            fact: 'Правильно! Высота статуи - 38 метров.'
+                        }
+                    ],
+                    'Стоунхендж': [
+                        {
+                            question: 'Когда построен Стоунхендж?',
+                            options: ['Железный век', 'Неолит и бронзовый век', 'Средневековье'],
+                            correct: 1,
+                            fact: 'Правильно! Стоунхендж строился между 3000 и 1500 гг. до н.э.'
+                        },
+                        {
+                            question: 'Основное назначение Стоунхенджа?',
+                            options: ['Крепость', 'Астрономический календарь', 'Храм'],
+                            correct: 1,
+                            fact: 'Верно! Стоунхендж служил астрономическим календарем.'
+                        },
+                        {
+                            question: 'Вес самого большого камня?',
+                            options: ['10 тонн', '25 тонн', '50 тонн'],
+                            correct: 1,
+                            fact: 'Правильно! Самые большие камни весят около 25 тонн.'
+                        }
+                    ],
+                    'Собор Парижской Богоматери': [
+                        {
+                            question: 'Когда началось строительство собора?',
+                            options: ['1163 год', '1200 год', '1250 год'],
+                            correct: 0,
+                            fact: 'Правильно! Строительство началось в 1163 году.'
+                        },
+                        {
+                            question: 'В каком архитектурном стиле построен собор?',
+                            options: ['Романском', 'Готическом', 'Ренессанс'],
+                            correct: 1,
+                            fact: 'Верно! Собор построен в готическом стиле.'
+                        },
+                        {
+                            question: 'Высота башен собора?',
+                            options: ['69 метров', '85 метров', '100 метров'],
+                            correct: 0,
+                            fact: 'Правильно! Высота башен - 69 метров.'
+                        }
+                    ]
+                };
+                
+                return allQuestions[monument] || [
+                    {
+                        question: 'Этот памятник является объектом Всемирного наследия ЮНЕСКО?',
+                        options: ['Да', 'Нет'],
+                        correct: 0,
+                        fact: 'Большинство памятников в игре являются объектами Всемирного наследия ЮНЕСКО.'
+                    },
+                    {
+                        question: 'Памятник имеет историческую ценность?',
+                        options: ['Да', 'Нет'],
+                        correct: 0,
+                        fact: 'Все памятники в игре имеют огромную историческую и культурную ценность.'
+                    },
+                    {
+                        question: 'Стоит посетить этот памятник?',
+                        options: ['Да', 'Нет'],
+                        correct: 0,
+                        fact: 'Определенно стоит посетить! Это уникальные памятники мировой культуры.'
+                    }
+                ];
+            },
+            
+            shuffleQuestions: function(questions) {
+                var shuffled = JSON.parse(JSON.stringify(questions));
+                
+                shuffled = shuffled.sort(function() { return 0.5 - Math.random(); });
+                
+                shuffled.forEach(function(question) {
+                    var correctAnswer = question.options[question.correct];
+                    
+                    var shuffledOptions = question.options.sort(function() { return 0.5 - Math.random(); });
+                    
+                    var newCorrectIndex = shuffledOptions.indexOf(correctAnswer);
+                    
+                    question.options = shuffledOptions;
+                    question.correct = newCorrectIndex;
+                });
+                
+                return shuffled;
+            },
+            
+            clearQuestionElements: function() {
+                this.questionElements.forEach(function(element) {
+                    if (element && element.destroy) {
+                        element.destroy();
+                    }
+                });
+                this.questionElements = [];
+            },
+            
+            showDetectiveQuestion: function() {
+                if (!this.currentGameState) return;
+                
+                this.clearQuestionElements();
+                
+                var gameState = this.currentGameState;
+                var index = gameState.currentQuestion;
+                var questions = gameState.shuffledQuestions;
+                
+                if (index >= 3 || index >= questions.length) {
+                    this.endDetectiveGame();
+                    return;
+                }
+                
+                var question = questions[index];
+                
+                var questionNumber = this.add.text(400, 170, 'Вопрос ' + (index + 1) + ' из 3', {
+                    fontSize: '20px',
+                    fill: '#8B7355',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                this.questionElements.push(questionNumber);
+                
+                var questionText = this.add.text(400, 210, question.question, {
+                    fontSize: '22px',
+                    fill: '#5d4037',
+                    wordWrap: { width: 600 },
+                    align: 'center',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                this.questionElements.push(questionText);
+                
+                var timeLeft = 20;
+                var timerText = this.add.text(400, 250, 'Время: ' + timeLeft + ' сек', {
+                    fontSize: '18px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                this.questionElements.push(timerText);
+                
+                var timerBar = this.add.rectangle(400, 270, 300, 10, 0x8B4513);
+                var timerBackground = this.add.rectangle(400, 270, 302, 12, 0x5d4037, 0.2);
+                this.questionElements.push(timerBar, timerBackground);
+                
+                var timeExpired = false;
+                var answered = false;
+                
+                var self = this;
+                
+                var timerEvent = this.time.addEvent({
+                    delay: 1000,
+                    callback: function() {
+                        if (answered) return;
+                        
+                        timeLeft--;
+                        
+                        var color;
+                        if (timeLeft > 10) {
+                            color = 0x8B4513;
+                        } else if (timeLeft > 5) {
+                            color = 0x8B7355;
+                        } else {
+                            color = 0x654321;
+                        }
+                        
+                        timerBar.setFillStyle(color);
+                        timerBar.width = (timeLeft / 20) * 300;
+                        timerText.setText('Время: ' + timeLeft + ' сек');
+                        timerText.setFill(timeLeft > 10 ? '#8B4513' : timeLeft > 5 ? '#8B7355' : '#654321');
+                        
+                        if (timeLeft <= 0 && !timeExpired) {
+                            timeExpired = true;
+                            if (timerEvent) {
+                                timerEvent.remove();
+                            }
+                            
+                            timerBar.setFillStyle(0x8d6e63);
+                            timerText.setText('Время вышло!');
+                            timerText.setFill('#8d6e63');
+                            
+                            gameState.timePenalties[index] = true;
+                            
+                            self.questionElements.forEach(function(element) {
+                                if (element.type === 'Rectangle' && element.width === 300 && element.height === 50) {
+                                    element.setFillStyle(0xbcaaa4);
+                                }
+                            });
+                        }
+                    },
+                    callbackScope: this,
+                    loop: true
+                });
+                
+                gameState.currentTimerEvent = timerEvent;
+                
+                question.options.forEach(function(option, optionIndex) {
+                    var button = self.add.rectangle(400, 320 + optionIndex * 60, 300, 50, 0x8B7355);
+                    var text = self.add.text(400, 320 + optionIndex * 60, option, {
+                        fontSize: '18px',
+                        fill: '#ffffff',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    
+                    self.questionElements.push(button, text);
+                    
+                    button.setInteractive({ useHandCursor: true });
+                    button.on('pointerover', function() {
+                        if (!answered && !timeExpired) {
+                            button.setFillStyle(0x654321);
+                        }
+                    });
+                    
+                    button.on('pointerout', function() {
+                        if (!answered) {
+                            if (timeExpired) {
+                                button.setFillStyle(0xbcaaa4);
+                            } else {
+                                button.setFillStyle(0x8B7355);
+                            }
+                        }
+                    });
+                    
+                    button.on('pointerdown', function() {
+                        if (answered) return;
+                        answered = true;
+                        
+                        if (timerEvent) {
+                            timerEvent.remove();
+                        }
+                        
+                        var pointsEarned = 0;
+                        if (optionIndex === question.correct) {
+                            if (timeExpired) {
+                                pointsEarned = 0.5;
+                                gameState.timePenalties[index] = true;
+                            } else {
+                                pointsEarned = 1;
+                            }
+                        }
+                        
+                        gameState.totalPoints += pointsEarned;
+                        
+                        self.showDetectiveResult(question, optionIndex, pointsEarned, timeExpired);
+                    });
+                });
+            },
+            
+            showDetectiveResult: function(question, selectedOption, pointsEarned, timeExpired) {
+                if (!this.currentGameState) return;
+                
+                var overlay = this.add.rectangle(400, 300, 800, 600, 0x000000, 0.7);
+                overlay.setDepth(10);
+                
+                var window = this.add.rectangle(400, 300, 550, 400, 0xf5e9d8);
+                window.setStrokeStyle(3, 0x8B7355);
+                window.setDepth(11);
+                
+                var isCorrect = selectedOption === question.correct;
+                
+                var resultTitle;
+                if (isCorrect) {
+                    resultTitle = this.add.text(400, 200, '✅ ПРАВИЛЬНО!', {
+                        fontSize: '32px',
+                        fill: '#27ae60',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                } else {
+                    resultTitle = this.add.text(400, 200, '❌ НЕПРАВИЛЬНО', {
+                        fontSize: '32px',
+                        fill: '#e74c3c',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+                resultTitle.setDepth(12);
+                
+                var pointsText;
+                if (isCorrect) {
+                    if (timeExpired) {
+                        pointsText = this.add.text(400, 240, 'Начислено: 0.5 балла (штраф 50% за время)', {
+                            fontSize: '20px',
+                            fill: '#8B7355',
+                            fontStyle: 'bold',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                    } else {
+                        pointsText = this.add.text(400, 240, 'Начислено: 1 балл', {
+                            fontSize: '20px',
+                            fill: '#27ae60',
+                            fontStyle: 'bold',
+                            fontFamily: 'Georgia, serif'
+                        }).setOrigin(0.5);
+                    }
+                } else {
+                    pointsText = this.add.text(400, 240, 'Начислено: 0 баллов', {
+                        fontSize: '20px',
+                        fill: '#e74c3c',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+                pointsText.setDepth(12);
+                
+                var correctAnswer;
+                if (!isCorrect) {
+                    correctAnswer = this.add.text(400, 280, 'Правильный ответ: ' + question.options[question.correct], {
+                        fontSize: '18px',
+                        fill: '#5d4037',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    correctAnswer.setDepth(12);
+                }
+                
+                var factY = isCorrect ? 280 : 310;
+                var factText = this.add.text(400, factY, question.fact, {
+                    fontSize: '16px',
+                    fill: '#5d4037',
+                    wordWrap: { width: 500 },
+                    align: 'center',
+                    lineSpacing: 5,
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                factText.setDepth(12);
+                
+                var nextButton = this.add.rectangle(400, 380, 150, 40, 0x8B7355);
+                var nextText = this.add.text(400, 380, 'ДАЛЕЕ →', {
+                    fontSize: '18px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                nextButton.setDepth(12);
+                nextText.setDepth(12);
+                
+                var self = this;
+                nextButton.setInteractive({ useHandCursor: true });
+                nextButton.on('pointerover', function() {
+                    nextButton.setFillStyle(0x654321);
+                });
+                nextButton.on('pointerout', function() {
+                    nextButton.setFillStyle(0x8B7355);
+                });
+                nextButton.on('pointerdown', function() {
+                    overlay.destroy();
+                    window.destroy();
+                    resultTitle.destroy();
+                    pointsText.destroy();
+                    if (correctAnswer) correctAnswer.destroy();
+                    factText.destroy();
+                    nextButton.destroy();
+                    nextText.destroy();
+                    
+                    self.currentGameState.currentQuestion++;
+                    self.showDetectiveQuestion();
+                });
+            },
+            
+            endDetectiveGame: function() {
+                if (!this.currentGameState) return;
+                
+                var gameState = this.currentGameState;
+                
+                this.children.each(function(child) { child.destroy(); });
+                this.questionElements = [];
+                this.staticElements = [];
+                
+                var totalPoints = gameState.totalPoints;
+                var percentage = Math.round((totalPoints / 3) * 100);
+                
+                this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                
+                var title = this.add.text(400, 150, 'ИГРА ЗАВЕРШЕНА!', {
+                    fontSize: '32px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.tweens.add({
+                    targets: title,
+                    scale: { from: 0.5, to: 1 },
+                    duration: 500,
+                    ease: 'Back.out'
+                });
+                
+                var pointsText = this.add.text(400, 220, totalPoints.toFixed(1) + ' / 3 баллов', {
+                    fontSize: '28px',
+                    fill: '#5d4037',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var percentText = this.add.text(400, 260, percentage + '%', {
+                    fontSize: '36px',
+                    fill: percentage >= 80 ? '#27ae60' : percentage >= 60 ? '#8B7355' : '#e74c3c',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.tweens.add({
+                    targets: percentText,
+                    scale: { from: 0.8, to: 1.2, yoyo: true },
+                    duration: 800
+                });
+                
+                var timePenalties = gameState.timePenalties.filter(Boolean).length;
+                if (timePenalties > 0) {
+                    this.add.text(400, 310, 'Штраф за время: ' + timePenalties + ' вопрос(а/ов)', {
+                        fontSize: '16px',
+                        fill: '#8B7355',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+                
+                var levelStats = {
+                    level: this.gameManager.currentLevel,
+                    score: percentage,
+                    points: totalPoints,
+                    maxPoints: 3,
+                    timePenalties: timePenalties,
+                    monument: gameState.levelConfig.monument,
+                    city: gameState.levelConfig.city,
+                    country: gameState.levelConfig.country,
+                    gameType: 'DetectiveGame',
+                    timestamp: new Date().toISOString()
+                };
+                
+                var self = this;
+                var continueButton = this.add.rectangle(400, 380, 200, 50, 0x8B7355);
+                var continueText = this.add.text(400, 380, 'ПРОДОЛЖИТЬ', {
+                    fontSize: '20px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                continueButton.setInteractive({ useHandCursor: true });
+                continueButton.on('pointerover', function() {
+                    continueButton.setFillStyle(0x654321);
+                });
+                continueButton.on('pointerout', function() {
+                    continueButton.setFillStyle(0x8B7355);
+                });
+                continueButton.on('pointerdown', function() {
+                    self.currentGameState = null;
+                    self.questionElements = [];
+                    self.staticElements = [];
+                    
+                    // Завершаем уровень
+                    var newLevel = self.gameManager.completeLevel(percentage, levelStats);
+                    
+                    // Если это был 15 уровень и игрок еще не видел финал
+                    var isLevel15 = gameState.levelConfig.monument === 'Собор Парижской Богоматери';
+                    
+                    if (isLevel15 && !self.gameManager.hasSeenEnding) {
+                        // Показываем финальную кат-сцену
+                        self.showEndingCutscene();
+                    } else {
+                        // Иначе показываем обычный экран завершения
+                        self.showLevelCompletionScreen(percentage, newLevel, gameState.levelConfig);
+                    }
+                });
+            },
+            
+            showEndingCutscene: function() {
+                console.log('Показываем финальную кат-сцену');
+                
+                var overlay = document.getElementById('cutscene-overlay');
+                var textContainer = document.getElementById('cutscene-text');
+                var skipBtn = document.getElementById('skip-btn');
+                
+                if (!overlay || !textContainer || !skipBtn) {
+                    console.error('Не все элементы кат-сцены найдены!');
+                    this.showLevelCompletionScreen(100, 16, { monument: 'Собор Парижской Богоматери', city: 'Париж', country: 'Франция' });
+                    return;
+                }
+                
+                overlay.style.display = 'block';
+                textContainer.style.display = 'block';
+                skipBtn.style.display = 'block';
+                
+                var storyText = [
+                    "Глава 15: Возвращение Стража",
+                    "",
+                    "Последние лучи заходящего солнца окрасили башни Собор Парижской Богоматери в золотой свет.",
+                    "Я стоял на площади перед величественным собором, держа в руках дневник деда.",
+                    "",
+                    "Пятнадцать городов. Пятнадцать памятников. Пятнадцать историй.",
+                    "От мраморного величия Парфенона до каменных тайн Мачу-Пикчу.",
+                    "От древних пирамид Гизы до готических сводов Парижа.",
+                    "",
+                    "Каждое место оставило в моей душе свой след.",
+                    "Я не просто узнавал факты – я чувствовал дыхание истории.",
+                    "Слышал шепот веков в стенах Колизея.",
+                    "Ощущал мудрость предков под сенью Золотого павильона.",
+                    "Понимал надежды человечества у подножия Статуи Свободы.",
+                    "",
+                    "И вот я снова дома. На чердаке, где всё началось.",
+                    "Дневник деда лежал передо мной, но теперь он был другим.",
+                    "Каждая страница светилась мягким золотым сиянием.",
+                    "На полях появились мои заметки, рисунки, впечатления.",
+                    "",
+                    "Внезапно страницы зашелестели, и из дневника снова поднялся образ деда.",
+                    "Но на этот раз он был не полупрозрачным призраком, а ясным и реальным.",
+                    "На его лице была улыбка, которую я помнил с детства.",
+                    "",
+                    "«Ты сделал это, внук, – сказал он. – Ты прошел весь путь.»",
+                    "«Ты не просто посетил памятники. Ты стал их частью.»",
+                    "«Ты услышал их голоса и сохранил их истории.»",
+                    "",
+                    "Дед протянул руку, и дневник раскрылся на последней странице.",
+                    "Там, где раньше была пустота, теперь сияли слова:",
+                    "«Наследие – это не камни и мрамор.»",
+                    "«Наследие – это память.»",
+                    "«Память о тех, кто был до нас.»",
+                    "«Надежда для тех, кто будет после.»",
+                    "«И ответственность тех, кто здесь сейчас.»",
+                    "",
+                    "«Ты стал Стражем, " + this.gameManager.playerName + ". Но миссия не заканчивается.»",
+                    "«Теперь ты должен передать эти знания дальше.»",
+                    "«Рассказывать другим. Учить. Вдохновлять.»",
+                    "«Потому что наследие живет только тогда, когда о нём помнят.»",
+                    "",
+                    "Образ деда начал светлеть, растворяться в воздухе.",
+                    "«Прощай, внук. Я горжусь тобой.»",
+                    "",
+                    "Он исчез, но в комнате осталось ощущение тепла и света.",
+                    "Дневник был полон. Моя часть пути завершена.",
+                    "",
+                    "Я подошел к окну. На улице темнело, зажигались огни.",
+                    "Где-то там были другие люди, которые тоже могли стать Стражами.",
+                    "Другие истории, которые ждали своего рассказчика.",
+                    "",
+                    "Финал – это всегда начало чего-то нового.",
+                    "Конец путешествия – это начало новой ответственности.",
+                    "",
+                    "МОРАЛЬ:",
+                    "История не пишется раз и навсегда. Она переписывается каждым поколением.",
+                    "Памятники – не просто камни. Это книги, написанные временем.",
+                    "Наша задача – не просто читать эти книги, но и передавать их дальше.",
+                    "",
+                    "Каждый из нас – Страж. Страж памяти, знаний, культуры.",
+                    "Каждый шаг, который мы делаем к пониманию прошлого,",
+                    "это шаг к построению лучшего будущего.",
+                    "",
+                    "Наследие – это не то, что мы получаем. Это то, что мы сохраняем.",
+                    "И то, что мы передаем.",
+                    "",
+                    "Путешествие окончено. Миссия продолжается..."
+                ].join('\n');
+                
+                textContainer.innerHTML = '';
+                
+                var textElement = document.createElement('div');
+                textElement.id = 'story-text';
+                textElement.style.whiteSpace = 'pre-line';
+                textElement.style.minHeight = '400px';
+                textElement.style.maxHeight = '400px';
+                textElement.style.overflowY = 'auto';
+                textElement.style.paddingRight = '10px';
+                
+                var continueBtn = document.createElement('button');
+                continueBtn.className = 'continue-btn';
+                continueBtn.textContent = 'Завершить';
+                continueBtn.style.display = 'none';
+                
+                textContainer.appendChild(textElement);
+                textContainer.appendChild(continueBtn);
+                
+                var currentIndex = 0;
+                var typingSpeed = 30;
+                var self = this;
+                
+                function typeWriter() {
+                    if (currentIndex < storyText.length) {
+                        textElement.textContent += storyText.charAt(currentIndex);
+                        currentIndex++;
+                        textElement.scrollTop = textElement.scrollHeight;
+                        setTimeout(typeWriter, typingSpeed);
+                    } else {
+                        continueBtn.style.display = 'block';
+                    }
+                }
+                
+                setTimeout(typeWriter, 500);
+                
+                continueBtn.onclick = function() {
+                    overlay.style.display = 'none';
+                    textContainer.style.display = 'none';
+                    skipBtn.style.display = 'none';
+                    
+                    self.gameManager.hasSeenEnding = true;
+                    self.gameManager.saveProgress();
+                    self.scene.start('MenuScene');
+                };
+                
+                skipBtn.onclick = function() {
+                    if (confirm('Пропустить финальную сцену?')) {
+                        overlay.style.display = 'none';
+                        textContainer.style.display = 'none';
+                        skipBtn.style.display = 'none';
+                        
+                        self.gameManager.hasSeenEnding = true;
+                        self.gameManager.saveProgress();
+                        self.scene.start('MenuScene');
+                    }
+                };
+                
+                var escHandler = function(event) {
+                    if (event.key === 'Escape') {
+                        skipBtn.click();
+                    }
+                };
+                document.addEventListener('keydown', escHandler);
+                this.currentEscHandler = escHandler;
+            },
+            
+            showLevelCompletionScreen: function(score, newLevel, levelConfig) {
+                this.children.each(function(child) { child.destroy(); });
+                this.questionElements = [];
+                this.staticElements = [];
+                
+                this.add.rectangle(400, 300, 800, 600, 0xf5e9d8);
+                
+                this.add.text(400, 200, 'УРОВЕНЬ ПРОЙДЕН!', {
+                    fontSize: '32px',
+                    fill: '#8B4513',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                this.add.text(400, 250, 'Результат: ' + score + '%', {
+                    fontSize: '24px',
+                    fill: score >= 90 ? '#27ae60' : score >= 70 ? '#8B7355' : '#e74c3c',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var isLastLevel = levelConfig.monument === 'Собор Парижской Богоматери';
+                
+                if (newLevel > this.gameManager.currentLevel - 1 && !isLastLevel) {
+                    var nextConfig = this.gameManager.getCurrentLevelConfig();
+                    this.add.text(400, 300, '🎉 Открыт уровень ' + newLevel + '!', {
+                        fontSize: '20px',
+                        fill: '#8B7355',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    
+                    this.add.text(400, 330, nextConfig.city + ' - ' + nextConfig.monument, {
+                        fontSize: '18px',
+                        fill: '#5d4037',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+                
+                if (isLastLevel) {
+                    this.add.text(400, 300, '🎊 ВЫ ЗАВЕРШИЛИ ИГРУ! 🎊', {
+                        fontSize: '24px',
+                        fill: '#8B4513',
+                        fontStyle: 'bold',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                    
+                    this.add.text(400, 340, 'Поздравляем с завершением путешествия!', {
+                        fontSize: '18px',
+                        fill: '#5d4037',
+                        fontFamily: 'Georgia, serif'
+                    }).setOrigin(0.5);
+                }
+                
+                var button = this.add.rectangle(400, 400, 200, 50, 0x8B7355);
+                var text = this.add.text(400, 400, 'ПРОДОЛЖИТЬ', {
+                    fontSize: '20px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var self = this;
+                button.setInteractive({ useHandCursor: true });
+                button.on('pointerover', function() {
+                    button.setFillStyle(0x654321);
+                });
+                button.on('pointerout', function() {
+                    button.setFillStyle(0x8B7355);
+                });
+                button.on('pointerdown', function() {
+                    self.scene.start('MapScene');
+                });
+            },
+
+            createBackButton: function() {
+                var button = this.add.rectangle(50, 50, 80, 30, 0x8B7355);
+                var text = this.add.text(50, 50, 'НАЗАД', {
+                    fontSize: '14px',
+                    fill: '#ffffff',
+                    fontStyle: 'bold',
+                    fontFamily: 'Georgia, serif'
+                }).setOrigin(0.5);
+                
+                var self = this;
+                button.setInteractive({ useHandCursor: true });
+                button.on('pointerover', function() {
+                    button.setFillStyle(0x654321);
+                });
+                button.on('pointerout', function() {
+                    button.setFillStyle(0x8B7355);
+                });
+                button.on('pointerdown', function() {
+                    self.scene.start('MenuScene');
+                });
+            }
+        });
+
+        // ========== INIT GAME ==========
+        console.log('Запускаем Heritage Guardian...');
+        
+        var config = {
+            type: Phaser.AUTO,
+            width: 800,
+            height: 600,
+            parent: 'game-container',
+            backgroundColor: 0xf5e9d8,
+            scene: [BootScene, MenuScene, MapScene],
+            scale: {
+                mode: Phaser.Scale.FIT,
+                autoCenter: Phaser.Scale.CENTER_BOTH
+            },
+            physics: {
+                default: 'arcade',
+                arcade: {
+                    debug: false
+                }
+            }
+        };
+
+        try {
+            var game = new Phaser.Game(config);
+            console.log('Игра успешно запущена!');
+        } catch (error) {
+            console.error('Ошибка запуска игры:', error);
+            document.body.innerHTML = '<div style="color: #5d4037; text-align: center; padding: 20px; font-size: 18px; background: #f5e9d8;">Ошибка запуска игры. Пожалуйста, обновите страницу.<br><br>Ошибка: ' + error.message + '</div>';
+        }
+    </script>
+</body>
+</html>
